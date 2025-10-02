@@ -1,0 +1,443 @@
+Project name: pg-manager
+Short description: Multi-tenant PG / hostel management web app with 4 user roles (Admin, PG Owner, Guest, Visitor). Multi-tenant isolation (each PG owner and their guests only see their PG). Features: registration/approval by owner, guest management, payments (rent / advance / fines), washing machine slot booking, complaints, PG listing & search by location for visitors, photos & amenities, reminders, analytics dashboards, cloud deployment, secure production config.
+
+
+---
+
+Goals & non-functional requirements
+
+Multi-tenant isolation per PG (data partitioned by pg_id).
+
+Production ready: HTTPS, secrets management, logging, backups.
+
+Scalable: stateless backend, managed DB, CDN for assets, autoscaling deployment.
+
+Secure: hashed passwords, JWT + refresh tokens, role-based access control (RBAC), rate limiting, input validation, CSRF protection for forms, webhook signature verification.
+
+User friendly: responsive UI (mobile first), quick flows for booking & payments, clear owner approval process.
+
+Payment readiness: integrate a mainstream payment gateway (Stripe and provide optional Razorpay plugin for India). Use payment provider test mode initially.
+
+Provide a coding folder with fully scaffolded frontend and backend, tests, migrations, and README.
+
+
+
+---
+
+Recommended stack (current industry standard)
+
+Frontend: Next.js (React) with Tailwind CSS (mobile-first), client and server components where suitable. Provide SSR for SEO on PG listings.
+
+Backend (API): FastAPI (Python) OR Node.js + NestJS/Express. (Choose one; default: FastAPI).
+
+Database: Postgres (managed; e.g. Supabase/Neon/PlanetScale). Use Prisma (if Node) or SQLModel/SQLAlchemy/Alembic (if FastAPI) for schema + migrations.
+
+Auth: JWT access tokens + secure refresh tokens (store refresh tokens server-side or rotate with httpOnly secure cookies). Passwords hashed with bcrypt/argon2.
+
+File storage: S3-compatible (AWS S3 / DigitalOcean Spaces / Supabase Storage). Serve images via CDN.
+
+Payments: Stripe (card + ACH) and optional Razorpay plugin for India. Use Checkout or Payment Intents + webhooks. Do NOT store card data on your servers (use provider tokens).
+
+Background jobs: Redis + RQ/Celery (for reminders, scheduled fines, background processing).
+
+Caching: Redis for sessions / rate limiting / cache.
+
+CI/CD: GitHub Actions to run tests, linters, and deploy to Replit Deployments or cloud provider.
+
+Containerization: Dockerfiles and docker-compose for local dev.
+
+Monitoring & Errors: Sentry or equivalent (configurable by env var).
+
+Tests: unit tests + integration tests for core flows (auth, payments, bookings).
+
+
+
+---
+
+Folder / repo layout (exact)
+
+pg-manager/
+├─ README.md
+├─ .replit
+├─ infra/
+│  ├─ docker-compose.yml
+│  └─ Dockerfile.backend
+├─ backend/
+│  ├─ app/
+│  │  ├─ main.py
+│  │  ├─ api/
+│  │  │  ├─ v1/
+│  │  │  │  ├─ auth.py
+│  │  │  │  ├─ owners.py
+│  │  │  │  ├─ guests.py
+│  │  │  │  ├─ visitors.py
+│  │  │  │  ├─ payments.py
+│  │  │  │  ├─ bookings.py
+│  │  │  │  └─ admin.py
+│  │  ├─ core/
+│  │  │  ├─ config.py
+│  │  │  ├─ security.py
+│  │  │  └─ tasks.py
+│  │  ├─ db/
+│  │  │  ├─ models.py
+│  │  │  ├─ migrations/
+│  │  │  └─ session.py
+│  │  └─ services/
+│  │     ├─ payment_service.py
+│  │     ├─ image_service.py
+│  │     └─ email_service.py
+│  ├─ requirements.txt
+│  └─ tests/
+├─ frontend/
+│  ├─ package.json
+│  ├─ next.config.js
+│  ├─ tailwind.config.js
+│  ├─ app/ (Next.js pages or app)
+│  └─ components/
+│     ├─ layouts/
+│     ├─ ui/
+│     └─ forms/
+├─ scripts/
+│  ├─ seed_sample_data.py
+│  └─ migrate.sh
+└─ docs/
+   ├─ architecture.md
+   ├─ api-spec.yaml (OpenAPI)
+   └─ developer-setup.md
+
+
+---
+
+Database schema (core tables) — include columns and indexes
+
+roles
+
+id, name (Admin, Owner, Guest, Visitor)
+
+
+users
+
+id, email (unique), phone, password_hash, display_name, role_id, is_active, created_at, updated_at, pg_owner_id (nullable - link to owner)
+
+
+pgs (each PG listing)
+
+id, owner_id (FK users), title, description, address, city, state, pincode, latitude, longitude, amenities (json), photos (json/list of URLs), rent_rules (json), created_at, is_approved (by admin)
+
+
+rooms
+
+id, pg_id, room_type, capacity, available_count, monthly_rent, deposit_amount, description
+
+
+guests (actual guests staying)
+
+id, user_id (FK), pg_id, room_id, checkin_date, checkout_date, status (active/inactive/pending), approved_by_owner_id
+
+
+bookings (for washing machine, room booking etc)
+
+id, pg_id, user_id, type (washing_slot/room_booking), start_time, end_time, status, metadata (json), created_at
+
+
+washing_slots
+
+id, pg_id, date, slot_time, capacity, booked_count
+
+
+payments
+
+id, pg_id, user_id, amount, currency, payment_provider, provider_payment_id, status, type (rent/advance/fine/other), created_at
+
+
+complaints
+
+id, pg_id, user_id, title, description, status, created_at, owner_response
+
+
+visitor_inquiries
+
+id, pg_id, visitor_name, visitor_contact, message, created_at, notified_owner
+
+
+fines
+
+id, guest_id, amount, reason, due_date, status, created_at
+
+
+notifications (for reminders)
+
+id, user_id, type, message, is_sent, sent_at
+
+
+Add appropriate foreign keys and indexes on pg_id, owner_id, user_id, and city/state for search performance.
+
+
+---
+
+API endpoints (OpenAPI v3 recommended) — core ones
+
+Auth
+
+POST /api/v1/auth/register — register Visitor/Guest (guest needs owner approval to activate stay)
+
+POST /api/v1/auth/login — returns access_token + refresh_token
+
+POST /api/v1/auth/refresh — refresh access token
+
+POST /api/v1/auth/logout — revoke refresh token
+
+
+Owner / PG management
+
+POST /api/v1/owners/pgs — create PG listing (owner only)
+
+PUT /api/v1/owners/pgs/{pg_id} — update (owner)
+
+GET /api/v1/owners/pgs — list owner’s PGs
+
+POST /api/v1/owners/pgs/{pg_id}/rooms — manage rooms
+
+POST /api/v1/owners/pgs/{pg_id}/approve-guest — approve a guest registration
+
+
+Visitor
+
+GET /api/v1/pgs?city=&lat=&lng=&radius=&amenities=&min_rent=&max_rent= — search/filter PGs
+
+GET /api/v1/pgs/{pg_id} — details & photos
+
+POST /api/v1/pgs/{pg_id}/inquiry — send inquiry to owner
+
+
+Guest
+
+GET /api/v1/guests/me — my booking / stay details
+
+POST /api/v1/guests/{guest_id}/complaints — raise complaint
+
+GET /api/v1/pgs/{pg_id}/menu — food/menu (optional)
+
+POST /api/v1/pgs/{pg_id}/washing/book — book washing slot
+
+POST /api/v1/payments/checkout — start payment
+
+POST /api/v1/payments/webhook — (stripe/razorpay) endpoint, verify signature
+
+
+Admin
+
+GET /api/v1/admin/pgs/pending — approve PG listings or owners
+
+GET /api/v1/admin/users — manage users
+
+
+Misc
+
+GET /api/v1/stats/owner/{owner_id} — analytics (occupancy, revenue)
+
+GET /api/v1/notifications — user notifications
+
+POST /api/v1/notifications/schedule — schedule rent reminders (owner or system)
+
+
+
+---
+
+Auth & owner approval flow (detailed)
+
+1. Visitor / Guest registers with email/phone and chooses role = Guest by default.
+
+
+2. For guests who want to stay in a specific PG, they submit an application including pg_id, id_proof, start_date, deposit intent.
+
+
+3. Owner receives a notification and can Approve or Reject the guest. Until approved, guest cannot access guest-only features (book washing, pay rent).
+
+
+4. Once approved: backend sets guests.status = active, send welcome email, and create rent schedule.
+
+
+5. Login uses email + password; access_token (short expiry) and refresh_token (long expiry, httpOnly cookie).
+
+
+
+
+---
+
+Payments & fines
+
+Implement Stripe Checkout / Payment Intents for card payments. For India, optionally include Razorpay integration (same pattern).
+
+Keep payments idempotent (use provider_payment_id).
+
+On rent due date: background job checks unpaid rent → send reminder notifications (email + push) → apply fine if overdue (create fine record + notify) → allow immediate pay via payments API.
+
+Support advance payments: type = advance in payments table and reduce future rent schedule accordingly.
+
+Implement secure /payments/webhook with signature verification; update payment status only after verifying webhook.
+
+
+
+---
+
+Washing machine booking
+
+Owners create daily slots (or system auto-generate slots based on config).
+
+Visitors/guests book a slot; system checks capacity and creates a booking transaction.
+
+On booking: optionally require small booking fee or free but require cancellation policy.
+
+UI: calendar or slot list with availability counts.
+
+
+
+---
+
+Security checklist (must implement)
+
+HTTPS (force redirect to HTTPS).
+
+Secrets in environment/Secrets manager. No secrets in repo.
+
+Strong password hashing (bcrypt or argon2).
+
+Rate limiting (per IP and per endpoint) + brute force protection on auth.
+
+Input validation & sanitizer for all inbound data.
+
+CORS configuration to only allow frontend origins.
+
+CSRF protection on cookie flows.
+
+Webhook signature verification and strict endpoint auth.
+
+RBAC middleware: every request must check role and pg_id scoping (owner can only manipulate their pg_id).
+
+File uploads: validate size and type; scan for malware if possible.
+
+Backups: automated DB snapshots and offsite storage.
+
+Logging & monitoring: structured logs and error tracking.
+
+
+
+---
+
+Multitenancy & data isolation
+
+Every table that stores PG-scoped data must include pg_id column.
+
+Enforce pg_id checks at the ORM/service level, not just frontend. Use middleware to inject pg_id or verify access.
+
+Owner token should list allowed pg_ids in claims (or backend query should map owner → pg rows).
+
+Admin role bypasses pg_id checks.
+
+
+
+---
+
+Deployment & infra (Replit friendly)
+
+Use Replit Deployments with Autoscale for frontend + backend services. Store env vars using Replit Secrets.
+
+Static assets (images) stored in S3 and served via CDN (CloudFront or provider’s CDN).
+
+Use a managed Postgres for production; keep connection pooling (pgbouncer) for serverless environments.
+
+For background jobs, use a small worker instance or a serverless job runner (e.g., Cloud Run, or a Replit worker if available).
+
+CI: GitHub Actions to run tests and push to Replit Deployments via API or push Docker image to container registry.
+
+Add health check endpoints and uptime monitoring.
+
+
+
+---
+
+Testing & quality
+
+Endpoints covered with unit + integration tests.
+
+E2E tests for critical flows: registration → owner approval → guest pays rent → booking washing → owner analytics.
+
+Use seed script to populate sample PGs, owners, guests, and bookings for demo.
+
+
+
+---
+
+Environment variables (example)
+
+DATABASE_URL=postgres://...
+SECRET_KEY=...
+JWT_SECRET=...
+S3_BUCKET=...
+S3_ACCESS_KEY=...
+S3_SECRET_KEY=...
+STRIPE_SECRET_KEY=...
+STRIPE_WEBHOOK_SECRET=...
+RAZORPAY_KEY=...
+RAZORPAY_SECRET=...
+SENTRY_DSN=...
+REDIS_URL=...
+FRONTEND_URL=https://your-frontend.example
+
+
+---
+
+Deliverables I expect from the scaffold task
+
+1. Full repo per folder layout with working frontend and backend.
+
+
+2. API implemented with OpenAPI docs (Swagger) for backend.
+
+
+3. Auth & owner approval flows working end-to-end.
+
+
+4. Payment integration in test mode + webhook handler.
+
+
+5. Washing slot booking implementation + UI.
+
+
+6. Basic analytics dashboard for owners (occupancy, revenue).
+
+
+7. Docker + docker-compose for local dev.
+
+
+8. README with developer setup & deployment steps for Replit + cloud provider fallback.
+
+
+9. Sample seed data script and Postgres migrations.
+
+
+10. Unit tests and a basic GitHub Actions CI that runs tests and deploys.
+
+
+
+
+---
+
+Extra suggestions / optional features to include
+
+SMS OTP verification (Twilio/MessageBird) for phone verification.
+
+Push notifications via Firebase Cloud Messaging.
+
+Two-factor authentication for owners/admins.
+
+Document upload (ID proofs) with admin/owner verification workflow.
+
+Marketplace features: owner can list multiple PGs, apply discounts, coupon codes.
+
+Multi-language support (i18n).
+
+Export reports (CSV/PDF).
+
+
