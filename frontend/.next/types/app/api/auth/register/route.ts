@@ -1,4 +1,4 @@
-// File: /home/runner/workspace/frontend/app/api/auth/register/route.ts
+// File: C:\Users\udayk\Downloads\PGHostelManager\PGHostelManager\frontend\app\api\auth\register\route.ts
 import * as entry from '../../../../../../app/api/auth/register/route.js'
 import type { NextRequest } from 'next/server.js'
 

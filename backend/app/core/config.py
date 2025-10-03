@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
     
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://user:password@localhost/pgmanager")
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://user:Uday630078%40@localhost/pgmanager")
     
     SECRET_KEY: str = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
     JWT_SECRET: str = os.getenv("JWT_SECRET", "your-jwt-secret-change-in-production")
